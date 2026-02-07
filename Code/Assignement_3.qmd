@@ -1,0 +1,320 @@
+---
+title: "Assignment_3"
+format: html
+editor: visual
+---
+
+## Quarto
+
+Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+
+## Running Code
+
+When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+
+```{r}
+# Load necessary libraries
+library(dplyr)        # for data manipulation
+library(ggplot2)      # for visualizations (optional later)
+#library(specr)        # for specification curve analysis
+
+# Read the dataset
+data <- read.csv("anxiety_depression_data.csv")
+
+# --------------------------------------------
+# 🧹 Step 1: Basic cleaning
+# --------------------------------------------
+
+# Replace "None" with NA so we can handle missing values properly
+data[data == "None"] <- NA
+
+# Remove rows with missing values (can also use imputation if needed)
+data <- na.omit(data)
+
+# Explanation:
+# We remove missing values to avoid errors in analysis later.
+# This step keeps the data clean and ready for modeling.
+
+# --------------------------------------------
+# 🔄 Step 2: Rename variables for simplicity
+# --------------------------------------------
+
+# Shorten variable names to make code cleaner
+data <- data %>%
+  rename(
+    sleep = Sleep_Hours,
+    activity = Physical_Activity_Hrs,
+    support = Social_Support_Score,
+    anxiety = Anxiety_Score,
+    stress = Stress_Level,
+    depression = Depression_Score,
+    age = Age,
+    gender = Gender,
+    finance = Financial_Stress,
+    meditate = Meditation,
+    therapy = Therapy
+  )
+
+# Explanation:
+# We're renaming the columns to short and simple names like 'sleep', 'activity', etc.
+# This helps reduce typing and avoids errors in the upcoming code.
+
+# --------------------------------------------
+# 🧠 Step 3: Convert categorical variables to factors
+# --------------------------------------------
+
+# Convert relevant character columns to factors
+data$gender <- as.factor(data$gender)
+data$meditate <- as.factor(data$meditate)
+data$therapy <- as.factor(data$therapy)
+
+# Explanation:
+# R needs categorical variables to be in factor form for proper modeling.
+# We'll use these later as controls or subgroups.
+
+# --------------------------------------------
+# 📏 Step 4: Standardize numerical variables (optional but useful)
+# --------------------------------------------
+
+# Scale continuous variables for better comparison of coefficients
+data <- data %>%
+  mutate(
+    sleep = scale(sleep),
+    activity = scale(activity),
+    support = scale(support),
+    age = scale(age),
+    finance = scale(finance)
+  )
+
+# Explanation:
+# Scaling (standardizing) helps us compare the importance of predictors
+# because they are now on the same scale (mean = 0, SD = 1)
+
+# --------------------------------------------
+# ✅ Final Step: Keep only the needed variables
+# --------------------------------------------
+
+# Select only the variables we plan to use in analysis
+data_final <- data %>%
+  select(anxiety, sleep, activity, support, stress, depression, age, gender, finance, meditate, therapy)
+
+# Explanation:
+# This step keeps the dataset clean and focused by dropping extra columns.
+# These selected variables will now be used for specification curve analysis and regression.
+
+# View the first few rows to confirm
+head(data_final)
+
+```
+
+You can add options to executable code like this
+
+```{r}
+# -----------------------------------------------------
+# 📦 Step 1: Load required library
+# -----------------------------------------------------
+library(igraph)
+
+library(specr)
+
+# We're using the 'data_final' dataset prepared earlier.
+
+# Explanation:
+# We use the 'specr' package to test how our results change
+# across different model combinations and within specific groups,
+# such as people who meditate vs those who don’t.
+
+# -----------------------------------------------------
+# ⚙️ Step 2: Set up specification analysis with meditation subgroup
+# -----------------------------------------------------
+
+# The 'subsets' argument allows us to split the analysis.
+# This setup will run all model combinations within each value of 'meditate'.
+
+specs <- setup(
+  data = data_final,
+  y = "anxiety",                            # Dependent variable
+  x = c("sleep", "activity", "support"),    # Independent variables
+  model = "lm",                             # Linear regression
+  controls = c("age", "gender", "finance"), # Control variables
+  subsets = list(meditate = c("0", "1"))    # Subgroups: meditation = yes/no
+)
+
+# Explanation:
+# This setup tells R to run the full set of models twice — once for people who don't meditate,
+# and once for people who do. This helps us see if meditation changes the impact
+# of sleep, physical activity, and social support on anxiety.
+
+# -----------------------------------------------------
+# ▶️ Step 3: Run the specification curve analysis
+# -----------------------------------------------------
+
+
+# ✅ Run specification curve analysis with the updated function
+results <- specr(specs)
+
+# 📈 Plot the results
+plot(results)
+
+# 📋 View summary statistics
+summary(results)
+```
+
+```{r}
+# Load required libraries
+library(ggplot2)
+library(dplyr)
+
+# Convert specr result to a usable data frame
+spec_df <- as.data.frame(results)
+
+# Add a simple model index to the dataframe for plotting (just row numbers)
+spec_df$model_id <- 1:nrow(spec_df)
+
+# Plot enhanced specification curve
+ggplot(spec_df, aes(x = model_id, y = estimate, color = x)) +
+  geom_point(size = 2) +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high), width = 0.3, alpha = 0.5) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  theme_minimal(base_size = 13) +
+  labs(
+    title = "Enhanced Specification Curve",
+    subtitle = "Effect estimates across 72 model specifications",
+    x = "Model Index",
+    y = "Coefficient Estimate",
+    color = "Predictor"
+  ) +
+  theme(axis.text.x = element_blank())
+
+
+```
+
+```{r}
+# Load required libraries
+library(rpart)
+library(rpart.plot)
+
+# Create a decision tree model predicting anxiety
+tree_model <- rpart(anxiety ~ sleep + activity + support + age + gender + finance + meditate,
+                    data = data_final, method = "anova")
+
+# Plot the decision tree with colors
+rpart.plot(tree_model,
+           type = 2,                # show split labels at ends
+           extra = 101,             # display R² and sample size
+           fallen.leaves = TRUE,    
+           box.palette = "Blues",   # color gradient
+           shadow.col = "gray",     # subtle shadow for boxes
+           main = "Decision Tree: Predicting Anxiety")
+
+```
+
+```{r}
+# ----------------------------------------
+# 🧪 Step 1: Load libraries and dataset
+# ----------------------------------------
+library(dplyr)     # for data wrangling
+library(caret)     # for data splitting and ML tools
+
+# Use your cleaned dataset from earlier
+# data_final should already be available with:
+# anxiety, sleep, activity, support, age, gender, finance, meditate, therapy
+
+# ----------------------------------------
+# ✂️ Step 2: Select variables for regression
+# ----------------------------------------
+
+# We'll model: anxiety ~ sleep + activity
+model_data <- data_final %>%
+  select(anxiety, sleep, activity)
+
+# ----------------------------------------
+# 🔀 Step 3: Split data into training (80%) and test (20%)
+# ----------------------------------------
+
+set.seed(123)  # for reproducibility
+split <- createDataPartition(model_data$anxiety, p = 0.8, list = FALSE)
+
+train_data <- model_data[split, ]
+test_data <- model_data[-split, ]
+
+# Explanation:
+# This randomly splits the dataset into 80% training and 20% test.
+# Same variables, different groups for training vs evaluation.
+
+# ----------------------------------------
+# 📈 Step 4: Run linear regression on training data
+# ----------------------------------------
+
+model_train <- lm(anxiety ~ sleep + activity, data = train_data)
+
+# View model summary
+summary(model_train)
+
+# Calculate R-squared for training data
+rsq_train <- summary(model_train)$r.squared
+cat("Training R-squared:", rsq_train, "\n")
+
+# ----------------------------------------
+# 🧪 Step 5: Apply model to test data and get R-squared
+# ----------------------------------------
+
+# Predict anxiety using the model and test data
+pred_test <- predict(model_train, newdata = test_data)
+
+# Calculate R-squared manually for test data
+actual <- test_data$anxiety
+rss <- sum((actual - pred_test)^2)                        # residual sum of squares
+tss <- sum((actual - mean(actual))^2)                     # total sum of squares
+rsq_test <- 1 - rss/tss                                   # R² formula
+cat("Test R-squared:", rsq_test, "\n")
+
+
+```
+
+```{r}
+# ----------------------------------------
+# 🧪 Step 1: Select improved predictors
+# ----------------------------------------
+
+# We'll include: sleep, activity, support, finance, age, gender
+model_data2 <- data_final %>%
+  select(anxiety, sleep, activity, support, finance, age, gender)
+
+# ----------------------------------------
+# 🔀 Step 2: Split into training and test sets
+# ----------------------------------------
+
+set.seed(123)  # for reproducibility
+split2 <- createDataPartition(model_data2$anxiety, p = 0.8, list = FALSE)
+
+train_data2 <- model_data2[split2, ]
+test_data2 <- model_data2[-split2, ]
+
+# ----------------------------------------
+# 📈 Step 3: Fit improved linear model on training data
+# ----------------------------------------
+
+model_train2 <- lm(anxiety ~ sleep + activity + support + finance + age + gender,
+                   data = train_data2)
+
+# View model summary
+summary(model_train2)
+
+# Calculate R² for training data
+rsq_train2 <- summary(model_train2)$r.squared
+cat("Training R-squared:", rsq_train2, "\n")
+
+# ----------------------------------------
+# 🧪 Step 4: Predict on test set and calculate R²
+# ----------------------------------------
+
+pred_test2 <- predict(model_train2, newdata = test_data2)
+
+actual2 <- test_data2$anxiety
+rss2 <- sum((actual2 - pred_test2)^2)
+tss2 <- sum((actual2 - mean(actual2))^2)
+rsq_test2 <- 1 - rss2/tss2
+cat("Test R-squared:", rsq_test2, "\n")
+
+```
